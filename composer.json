@@ -1,0 +1,9 @@
+{
+    "name": "careofid/application",
+    "description": "CareOfID web application",
+    "license": "proprietary",
+    "require": {
+        "chillerlan/php-qrcode": "^6.0",
+        "stripe/stripe-php": "^19.0"
+    }
+}

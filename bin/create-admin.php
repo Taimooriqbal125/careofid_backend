@@ -1,0 +1,8 @@
+<?php
+declare(strict_types=1);
+use CareOfID\Config\Config;
+use CareOfID\Domain\Account\EmailNormalizer;
+use CareOfID\Domain\Account\PasswordPolicy;
+use CareOfID\Infrastructure\Database\ConnectionFactory;
+require dirname(__DIR__).'/bootstrap/autoload.php';
+$options=getopt('',['email:','name:','role::']);$email=(string)($options['email']??'');$name=trim((string)($options['name']??''));$role=(string)($options['role']??'admin');if($email===''||$name===''||!in_array($role,['viewer','admin','superadmin'],true)){fwrite(STDERR,"Usage: php bin/create-admin.php --email=ADDRESS --name=NAME [--role=admin]\n");exit(1);}try{$email=(new EmailNormalizer())->normalize($email);}catch(InvalidArgumentException $e){fwrite(STDERR,$e->getMessage()."\n");exit(1);}fwrite(STDOUT,'Password: ');if(function_exists('shell_exec'))shell_exec('stty -echo');$password=rtrim((string)fgets(STDIN),"\r\n");if(function_exists('shell_exec'))shell_exec('stty echo');fwrite(STDOUT,"\n");try{(new PasswordPolicy())->validate($password);}catch(InvalidArgumentException $e){fwrite(STDERR,$e->getMessage()."\n");exit(1);}$db=(new ConnectionFactory(Config::fromEnvironment()))->connection();$s=$db->prepare("INSERT INTO admin_users(email_normalized,password_hash,password_changed_at,display_name,role,status) VALUES(:email,:hash,CURRENT_TIMESTAMP(6),:name,:role,'active')");try{$s->execute(['email'=>$email,'hash'=>password_hash($password,PASSWORD_DEFAULT),'name'=>$name,'role'=>$role]);}catch(PDOException $e){fwrite(STDERR,"Administrator could not be created; verify that the email is unique.\n");exit(1);}fwrite(STDOUT,"Administrator created.\n");

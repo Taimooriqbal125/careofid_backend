@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+
+Disallow: /admin/
+Disallow: /account/
+Disallow: /dashboard
+Disallow: /profile
+Disallow: /handles
+Disallow: /claim
+Disallow: /coid/
+Disallow: /shopping
+Disallow: /verify
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+Disallow: /reset-password
+
+Sitemap: https://careofid.com/sitemap.xml

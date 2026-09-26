@@ -1,0 +1,17 @@
+# Local and production environment credentials
+.env
+.env.*
+!.env.production.example
+.env-before-extract
+
+# Composer dependencies are restored from composer.lock
+vendor/
+
+# Runtime and release artifacts
+storage/cache/
+storage/logs/
+storage/uploads-private/
+releases/
+
+# Local troubleshooting notes
+example.md
