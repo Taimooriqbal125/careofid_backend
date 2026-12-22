@@ -12,6 +12,13 @@ final class ProviderRepository
     public function findAdministrativeBySlug(string $slug):?array{$s=$this->database->prepare('SELECT id,slug,display_name,url_template,input_kind,icon_path,provenance,moderation_status,reviewed_at FROM providers WHERE slug=:slug LIMIT 1');$s->execute(['slug'=>strtolower(trim($slug))]);$r=$s->fetch();return is_array($r)?$r:null;}
     /** All retained values are editable; only active rows are exposed publicly. */
     public function handles(int $coidId): array { $s=$this->database->prepare("SELECT provider_id,handle_value FROM user_provider_handles WHERE coid_id=:id ORDER BY id"); $s->execute(['id'=>$coidId]); return $s->fetchAll(PDO::FETCH_KEY_PAIR); }
+    /** All stored destinations, including disabled and missing providers. */
+    public function allStoredDestinations(int $coidId): array
+    {
+        $s = $this->database->prepare("SELECT h.provider_id,h.handle_value,h.status AS destination_status,p.slug,p.display_name,p.input_kind,p.moderation_status AS provider_status FROM user_provider_handles h LEFT JOIN providers p ON p.id=h.provider_id WHERE h.coid_id=:id ORDER BY h.provider_id");
+        $s->execute(['id' => $coidId]);
+        return $s->fetchAll();
+    }
     public function administrativeHandles(int $coidId):array{$s=$this->database->prepare("SELECT p.display_name,p.slug,p.url_template,p.input_kind,p.moderation_status provider_status,h.handle_value,h.status handle_status FROM user_provider_handles h JOIN providers p ON p.id=h.provider_id WHERE h.coid_id=:id ORDER BY CASE WHEN p.input_kind='url' THEN 1 ELSE 0 END,p.display_name,p.id");$s->execute(['id'=>$coidId]);return $s->fetchAll();}
     public function publicLinks(int $coidId): array { $s=$this->database->prepare("SELECT p.slug,p.display_name,p.url_template,p.input_kind,h.handle_value FROM user_provider_handles h JOIN providers p ON p.id=h.provider_id WHERE h.coid_id=:id AND h.status='active' AND p.moderation_status='active' ORDER BY CASE WHEN p.input_kind='url' THEN 1 ELSE 0 END,p.display_name,p.id"); $s->execute(['id'=>$coidId]); return $s->fetchAll(); }
     public function publicHandle(string $coid, string $provider): ?array { $s=$this->database->prepare(<<<'SQL'

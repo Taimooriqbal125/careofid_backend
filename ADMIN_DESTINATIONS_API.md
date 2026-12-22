@@ -1,0 +1,15 @@
+# Conditional admin destination edits
+
+Apply migration `202612230001_destination_set_version.php` before deploying application code. Deploy the migration and all application writers together; old application instances do not advance the version and cannot safely run concurrently with the new endpoint.
+
+`GET /api/v1/admin/coids/{id}/destinations` requires an administrator bearer token and permits viewer, admin and superadmin. It returns `coidId`, integer `version`, opaque `providerRulesVersion`, and all stored `items`, including disabled rows and non-active or missing providers. Missing provider metadata is null. A non-deleted COID is required.
+
+`PATCH /api/v1/admin/coids/{id}/destinations` requires admin or superadmin, MFA-enabled active account, bearer token, current administrator password, and a 10–1,000 character administrative reason. Send the exact version and providerRulesVersion from GET plus `edits`: a list of `{ "providerId": 1, "operation": "set", "value": "example" }` or `{ "providerId": 2, "operation": "remove" }`. Provider IDs must be positive JSON integers and unique within the request. Set values must be nonempty strings valid for the currently active provider. Leading @ is stripped for handle providers. Existing disabled destination rows remain disabled after a set. Removal is allowed for non-active or missing providers. Unmentioned rows and their statuses are preserved.
+
+The provider fingerprint covers all provider definitions. Any provider change can cause a conservative conflict. The write locks the COID and provider rows and compares both tokens before validating and applying edits. A stale token returns 409 `destination_conflict`. Re-read and review after a conflict. After a timeout, GET the state before retrying: an identical retry with an old version returns 409 after a committed nonempty edit. No idempotency key exists, and a matching result cannot prove which request performed it.
+
+Administrative edits intentionally retain the legacy administrator override of customer destination limits. Customer writes continue to enforce their own effective limits. This does not change legacy `PUT /api/v1/admin/coids/{id}/destinations`: it is still a full replacement and can delete or reactivate retained rows. The web combined profile/destination editor also retains its previous replacement behavior.
+
+Version increments cover legacy customer/admin replacement, worker status changes, COID status or ownership transitions, retained-account deletion, and conditional edits. Profile/image-only admin API changes do not rewrite or increment destination versions. Any future writer must lock the COID and increment the version in the same transaction. Direct SQL or external writers bypass this protocol and are not protected.
+
+Legacy customer and administrator replacement requests do not carry a version precondition. They advance the revision so a later conditional PATCH detects their changes, but an already-prepared legacy replacement can still overwrite an earlier successful conditional edit. Changing that behavior requires a separately versioned customer/legacy contract and client migration.

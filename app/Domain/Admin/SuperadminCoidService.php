@@ -27,7 +27,7 @@ final class SuperadminCoidService
 
     public function update(
         int $adminId, int $coidId, string $requested, string $first, string $last,
-        string $status, bool $masked, bool $claimable, array $submitted, string $reason,
+        string $status, bool $masked, bool $claimable, ?array $submitted, string $reason,
         string $correlationId, ?string $ip, string $agent, string $phone = '',
         bool $phonePublic = false, bool $imagePublic = false, bool $removeImage = false,
         ?array $upload = null, ?string $email = null
@@ -43,9 +43,9 @@ final class SuperadminCoidService
             if ($phone !== '' && !preg_match('/^\+[1-9][0-9]{7,14}$/', $phone)) throw new InvalidArgumentException('Use international E.164 format, for example +12125550123.');
             if ($phone === '' && $phonePublic) throw new InvalidArgumentException('Enter a phone number before making it public.');
             $allowed = [];
-            foreach ($this->providers->active() as $provider) $allowed[(string) $provider['id']] = $provider;
+            if ($submitted !== null) foreach ($this->providers->active() as $provider) $allowed[(string) $provider['id']] = $provider;
             $clean = [];
-            foreach ($submitted as $id => $value) {
+            foreach ($submitted ?? [] as $id => $value) {
                 if (!isset($allowed[(string) $id]) || !is_string($value)) throw new InvalidArgumentException('Invalid destination submission.');
                 $value = trim($value);
                 if (($allowed[(string) $id]['input_kind'] ?? 'handle') === 'handle') $value = ltrim($value, '@');
@@ -107,7 +107,8 @@ final class SuperadminCoidService
             if($email!==null){$role=$this->db->prepare("SELECT role FROM admin_users WHERE id=:id");$role->execute(['id'=>$adminId]);if($role->fetchColumn()!=='superadmin'){ $this->db->rollBack();$this->images?->delete($newImage);return ActionResult::failure('Only a Superadmin may change an owner email address.');}if($row['account_type']==='normal'&&$email===''){ $this->db->rollBack();$this->images?->delete($newImage);return ActionResult::failure('A registered user must have an email address.');}$emailChanged=$email!==($row['email_normalized']??'');}
             $user = $this->db->prepare('UPDATE users SET first_name=:first,last_name=:last,phone_e164=:phone,is_phone_public=:phone_public,profile_image_path=:image,is_profile_image_public=:image_public,email_normalized=CASE WHEN :change_email=1 THEN :email ELSE email_normalized END,session_version=session_version+IF(:change_email_again=1,1,0) WHERE id=:id');
             $user->execute(['first' => $first, 'last' => $last, 'phone' => $phone === '' ? null : $phone, 'phone_public' => $phonePublic ? 1 : 0, 'image' => $image, 'image_public' => $imagePublic ? 1 : 0,'change_email'=>$email!==null?1:0,'change_email_again'=>$emailChanged?1:0,'email'=>$email===''?null:$email, 'id' => $row['user_id']]);
-            $update = $this->db->prepare('UPDATE coids SET coid=:coid,coid_lc=:canonical,status=:status,is_masked=:masked,is_claimable=:claimable WHERE id=:id');
+            $update = $this->db->prepare('UPDATE coids SET destination_set_version=destination_set_version+IF(status<>:version_status,1,0),coid=:coid,coid_lc=:canonical,status=:status,is_masked=:masked,is_claimable=:claimable WHERE id=:id');
+            $update->bindValue('version_status', $status);
             $update->bindValue('coid', $coid->display);
             $update->bindValue('canonical', $coid->canonical);
             $update->bindValue('status', $status);
@@ -115,10 +116,13 @@ final class SuperadminCoidService
             $update->bindValue('claimable', $claimable, PDO::PARAM_BOOL);
             $update->bindValue('id', $coidId, PDO::PARAM_INT);
             $update->execute();
-            $this->db->prepare('DELETE FROM user_provider_handles WHERE coid_id=:id')->execute(['id' => $coidId]);
-            $insert = $this->db->prepare("INSERT INTO user_provider_handles(coid_id,provider_id,handle_value,status) VALUES(:coid,:provider,:value,'active')");
-            foreach ($clean as $provider => $value) $insert->execute(['coid' => $coidId, 'provider' => $provider, 'value' => $value]);
-            $this->audit->adminEvent($adminId, 'coid.superadmin_updated', 'coid', $coidId, $correlationId, $ip, $agent, ['destination_count' => count($clean), 'status' => $status, 'masked' => $masked, 'claimable' => $claimable, 'phone_present' => $phone !== '', 'phone_public' => $phonePublic, 'image_present' => $image !== null, 'image_public' => $imagePublic,'owner_email_changed'=>$emailChanged, 'reason' => $reason]);
+            if ($submitted !== null) {
+                $this->db->prepare('DELETE FROM user_provider_handles WHERE coid_id=:id')->execute(['id' => $coidId]);
+                $insert = $this->db->prepare("INSERT INTO user_provider_handles(coid_id,provider_id,handle_value,status) VALUES(:coid,:provider,:value,'active')");
+                foreach ($clean as $provider => $value) $insert->execute(['coid' => $coidId, 'provider' => $provider, 'value' => $value]);
+                $this->db->prepare('UPDATE coids SET destination_set_version=destination_set_version+1 WHERE id=:id')->execute(['id' => $coidId]);
+            }
+            $this->audit->adminEvent($adminId, 'coid.superadmin_updated', 'coid', $coidId, $correlationId, $ip, $agent, ['destination_count' => $submitted === null ? null : count($clean), 'status' => $status, 'masked' => $masked, 'claimable' => $claimable, 'phone_present' => $phone !== '', 'phone_public' => $phonePublic, 'image_present' => $image !== null, 'image_public' => $imagePublic,'owner_email_changed'=>$emailChanged, 'reason' => $reason]);
             $this->db->commit();
             if (($removeImage || $newImage !== null) && $oldImage !== null && $oldImage !== $image) $this->images?->delete($oldImage);
             return ActionResult::success('COID, profile, and destinations were updated.');
@@ -141,7 +145,7 @@ final class SuperadminCoidService
         $this->db->beginTransaction();
         try {
             if (!$this->authorized($adminId)) { $this->db->rollBack(); return ActionResult::failure('Administrator authorization is required.'); }
-            $statement = $this->db->prepare("UPDATE coids SET status='inactive',is_masked=TRUE WHERE id=:id AND deleted_at IS NULL");
+            $statement = $this->db->prepare("UPDATE coids SET destination_set_version=destination_set_version+IF(status<>'inactive',1,0),status='inactive',is_masked=TRUE WHERE id=:id AND deleted_at IS NULL");
             $statement->execute(['id' => $coidId]);
             if ($statement->rowCount() !== 1) { $this->db->rollBack(); return ActionResult::failure('COID not found or already deactivated.'); }
             $this->audit->adminEvent($adminId, 'coid.superadmin_deactivated', 'coid', $coidId, $correlationId, $ip, $agent, ['reason' => $reason]);

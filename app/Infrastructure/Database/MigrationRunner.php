@@ -96,6 +96,28 @@ SQL));
         }, $rows);
     }
 
+    /** Read-only inventory of local migration files and the target database ledger. */
+    public function inventory(): array
+    {
+        $exists = $this->database->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=:name');
+        $exists->execute(['name' => 'schema_migrations']);
+        $ledgerExists = (int) $exists->fetchColumn() > 0;
+        $rows = $ledgerExists ? $this->database->query('SELECT version,checksum,description,applied_at FROM schema_migrations ORDER BY version')->fetchAll() : [];
+        $applied = [];
+        foreach ($rows as $row) $applied[$row['version']] = $row;
+        $inventory = [];
+        foreach ($this->files() as $version => $file) {
+            $migration = $this->load($file);
+            $row = $applied[$version] ?? null;
+            $checksum = hash_file('sha256', $file);
+            if ($checksum === false) throw new RuntimeException('Unable to checksum migration ' . $version . '.');
+            $inventory[] = ['version' => $version, 'state' => $row === null ? 'pending' : (hash_equals($row['checksum'], $checksum) ? 'applied' : 'invalid'), 'description' => $migration->description(), 'applied_at' => $row['applied_at'] ?? null];
+            unset($applied[$version]);
+        }
+        foreach ($applied as $version => $row) $inventory[] = ['version' => $version, 'state' => 'missing', 'description' => $row['description'], 'applied_at' => $row['applied_at']];
+        return ['ledger_exists' => $ledgerExists, 'migrations' => $inventory];
+    }
+
     /** @return array<string, string> */
     private function applied(): array
     {

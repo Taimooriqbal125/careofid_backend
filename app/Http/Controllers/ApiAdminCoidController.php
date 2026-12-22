@@ -7,6 +7,7 @@ namespace CareOfID\Http\Controllers;
 use CareOfID\Domain\Admin\SuperadminCoidRepository;
 use CareOfID\Domain\Admin\AdminLoginService;
 use CareOfID\Domain\Admin\SuperadminCoidService;
+use CareOfID\Domain\Admin\AdminDestinationService;
 use CareOfID\Domain\Provider\ProviderRepository;
 use CareOfID\Http\Request;
 use CareOfID\Http\Response;
@@ -15,7 +16,7 @@ use CareOfID\Infrastructure\Storage\ProfileImageStorage;
 
 final class ApiAdminCoidController
 {
-    public function __construct(private ApiTokenService $tokens, private SuperadminCoidRepository $coids, private ProfileImageStorage $images, private AdminLoginService $login, private ProviderRepository $providers, private SuperadminCoidService $service) {}
+    public function __construct(private ApiTokenService $tokens, private SuperadminCoidRepository $coids, private ProfileImageStorage $images, private AdminLoginService $login, private ProviderRepository $providers, private SuperadminCoidService $service, private AdminDestinationService $destinationService) {}
 
     public function index(Request $request): Response
     {
@@ -79,7 +80,7 @@ final class ApiAdminCoidController
             (string) ($body['status'] ?? $current['status']),
             $this->boolField($body, 'isMasked', (bool) $current['is_masked']),
             $this->boolField($body, 'isClaimable', (bool) $current['is_claimable']),
-            $this->providers->handles($id),
+            null,
             (string) ($body['reason'] ?? ''), $request->correlationId, $request->clientIp, $request->userAgent,
             (string) ($body['phone'] ?? $current['phone_e164'] ?? ''),
             $this->boolField($body, 'isPhonePublic', (bool) $current['is_phone_public']),
@@ -87,6 +88,29 @@ final class ApiAdminCoidController
             false, null, array_key_exists('email', $body) ? (string) $body['email'] : null
         );
         return $result->successful ? $this->updatedCoid($id, $result->message) : $this->serviceError($result->message);
+    }
+
+    public function listDestinations(Request $request): Response
+    {
+        $admin = $this->admin($request);
+        if ($admin instanceof Response) return $admin;
+        $id = $this->id($request);
+        $result = $id === null ? null : $this->destinationService->read($id);
+        return $result === null ? Response::apiError('not_found', 'COID not found.', 404) : Response::apiSuccess($result);
+    }
+
+    public function editDestinations(Request $request): Response
+    {
+        $admin=$this->writer($request);if($admin instanceof Response)return $admin;
+        $id=$this->id($request);if($id===null)return Response::apiError('not_found','COID not found.',404);
+        $body=$request->jsonBody();if(!$this->confirmed($admin,$body))return $this->passwordError();
+        if(!is_int($body['version']??null)||$body['version']<0||!is_string($body['providerRulesVersion']??null)||preg_match('/^[a-f0-9]{64}$/D',$body['providerRulesVersion'])!==1||!is_array($body['edits']??null)||!array_is_list($body['edits'])||!is_string($body['reason']??null))return Response::apiError('validation_error','Provide version, providerRulesVersion, edits, and reason.',422);
+        try{$result=$this->destinationService->edit((int)$admin['id'],$id,$body['version'],$body['providerRulesVersion'],$body['edits'],$body['reason'],$request->correlationId,$request->clientIp,$request->userAgent);}
+        catch(\InvalidArgumentException $e){return Response::apiError('validation_error',$e->getMessage(),422);}
+        if(($result['error']??null)==='conflict')return Response::apiError('destination_conflict','Destinations or provider rules changed. Reload and review before saving.',409);
+        if(($result['error']??null)==='not_found')return Response::apiError('not_found','COID not found.',404);
+        if(($result['error']??null)==='forbidden')return Response::apiError('forbidden','Administrator access is required to change COIDs.',403);
+        return Response::apiSuccess($result);
     }
 
     public function destinations(Request $request): Response
@@ -119,7 +143,7 @@ final class ApiAdminCoidController
         $current = $id ? $this->coids->find($id) : null;
         if ($current === null) return Response::apiError('not_found', 'COID not found.', 404);
         if (!$this->login->confirm((int) $admin['id'], (string) ($request->form['currentPassword'] ?? ''))) return $this->passwordError();
-        $result = $this->service->update((int) $admin['id'], $id, (string) $current['coid'], (string) $current['first_name'], (string) ($current['last_name'] ?? ''), (string) $current['status'], (bool) $current['is_masked'], (bool) $current['is_claimable'], $this->providers->handles($id), (string) ($request->form['reason'] ?? ''), $request->correlationId, $request->clientIp, $request->userAgent, (string) ($current['phone_e164'] ?? ''), (bool) $current['is_phone_public'], (bool) $current['is_profile_image_public'], false, is_array($request->files['image'] ?? null) ? $request->files['image'] : null);
+        $result = $this->service->update((int) $admin['id'], $id, (string) $current['coid'], (string) $current['first_name'], (string) ($current['last_name'] ?? ''), (string) $current['status'], (bool) $current['is_masked'], (bool) $current['is_claimable'], null, (string) ($request->form['reason'] ?? ''), $request->correlationId, $request->clientIp, $request->userAgent, (string) ($current['phone_e164'] ?? ''), (bool) $current['is_phone_public'], (bool) $current['is_profile_image_public'], false, is_array($request->files['image'] ?? null) ? $request->files['image'] : null);
         return $result->successful ? $this->updatedCoid($id, $result->message) : $this->serviceError($result->message);
     }
 
@@ -132,7 +156,7 @@ final class ApiAdminCoidController
         if ($current === null) return Response::apiError('not_found', 'COID not found.', 404);
         $body = $request->jsonBody();
         if (!$this->confirmed($admin, $body)) return $this->passwordError();
-        $result = $this->service->update((int) $admin['id'], $id, (string) $current['coid'], (string) $current['first_name'], (string) ($current['last_name'] ?? ''), (string) $current['status'], (bool) $current['is_masked'], (bool) $current['is_claimable'], $this->providers->handles($id), (string) ($body['reason'] ?? ''), $request->correlationId, $request->clientIp, $request->userAgent, (string) ($current['phone_e164'] ?? ''), (bool) $current['is_phone_public'], false, true);
+        $result = $this->service->update((int) $admin['id'], $id, (string) $current['coid'], (string) $current['first_name'], (string) ($current['last_name'] ?? ''), (string) $current['status'], (bool) $current['is_masked'], (bool) $current['is_claimable'], null, (string) ($body['reason'] ?? ''), $request->correlationId, $request->clientIp, $request->userAgent, (string) ($current['phone_e164'] ?? ''), (bool) $current['is_phone_public'], false, true);
         return $result->successful ? $this->updatedCoid($id, $result->message) : $this->serviceError($result->message);
     }
 
