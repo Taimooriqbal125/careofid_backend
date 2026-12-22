@@ -144,7 +144,10 @@ $database = new ConnectionFactory($config);
 $pdo = $database->connection();
 $requestPath=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);$isAdminRequest=is_string($requestPath)&&($requestPath==='/admin'||str_starts_with($requestPath,'/admin/'));
 $session = new Session(str_starts_with($config->string('app.url'), 'https://'),$isAdminRequest?'careofid_admin':'careofid_user',$isAdminRequest?'/admin':'/');
-$session->start();
+$isApiRequest = is_string($requestPath) && str_starts_with($requestPath, '/api/');
+if (!$isApiRequest) {
+    $session->start();
+}
 $views = new PageRenderer($config->string('app.url'));
 $users = new UserRepository($pdo);
 $challenges = new ChallengeRepository($pdo);
@@ -189,6 +192,7 @@ $profileCards = new PublicProfileCardRenderer($providers, $providerDestination);
 $destinationLimits = new DestinationLimitRepository($pdo);
 $profileImages = new ProfileImageStorage(dirname(__DIR__) . '/storage/uploads-private/profile-images');
 $userProfiles = new UserProfileRepository($pdo);
+$passwordChanges = new AuthenticatedPasswordChangeService($pdo, new PasswordPolicy(), new OutboxRepository($pdo), new AuditRepository($pdo));
 $profileSettings = new ProfileSettingsController($authenticatedUser, $userProfiles, new ProfileUpdateService($pdo, $userProfiles, $profileImages, new AuditRepository($pdo)), $session, $views);
 $handles = new HandlesController(
     $authenticatedUser,
@@ -200,22 +204,177 @@ $handles = new HandlesController(
     $destinationLimits
 );
 $router = new Router();
+$apiTokens = new \CareOfID\Infrastructure\Security\ApiTokenService($pdo);
+$apiPasswordResetCodes = new \CareOfID\Domain\Account\ApiPasswordResetCodeService(
+    $pdo,
+    $users,
+    new OutboxRepository($pdo),
+    new RateLimiter($pdo),
+    new EmailNormalizer(),
+    $clock
+);
+$apiAuth = new \CareOfID\Http\Controllers\ApiAuthController(
+    $login,
+    $signup,
+    $verification,
+    $resend,
+    $passwordReset,
+    $apiPasswordResetCodes,
+    $users,
+    $apiTokens,
+    $pdo
+);
+$router->post('/api/v1/auth/signup', $apiAuth->signup(...));
+$router->post('/api/v1/auth/verify-email', $apiAuth->verifyEmail(...));
+$router->post('/api/v1/auth/resend-verification', $apiAuth->resendVerification(...));
+$router->post('/api/v1/auth/login', $apiAuth->login(...));
+$router->post('/api/v1/auth/refresh', $apiAuth->refresh(...));
+$router->get('/api/v1/me', $apiAuth->me(...));
+$router->post('/api/v1/auth/forgot-password', $apiAuth->forgotPassword(...));
+$router->post('/api/v1/auth/verify-reset-code', $apiAuth->verifyResetCode(...));
+$router->post('/api/v1/auth/resend-reset-code', $apiAuth->resendResetCode(...));
+$router->post('/api/v1/auth/reset-password', $apiAuth->resetPassword(...));
+$apiProfileUpdates = new ProfileUpdateService($pdo, $userProfiles, $profileImages, new AuditRepository($pdo));
+$apiEmailChanges = new EmailChangeService($pdo, new EmailNormalizer(), new OutboxRepository($pdo), $rateLimiter, new AuditRepository($pdo), $clock);
+$apiAccountDeletion = new AccountDeletionService($pdo, new AuditRepository($pdo), $profileImages);
+$apiAccount = new \CareOfID\Http\Controllers\ApiAccountController(
+    $pdo,
+    $apiTokens,
+    $userProfiles,
+    $apiProfileUpdates,
+    $profileImages,
+    $passwordChanges,
+    $apiEmailChanges,
+    $apiAccountDeletion
+);
+$router->get('/api/v1/me/profile', $apiAccount->profile(...));
+$router->patch('/api/v1/me/profile', $apiAccount->updateProfile(...));
+$router->post('/api/v1/me/profile/image', $apiAccount->uploadProfileImage(...));
+$router->get('/api/v1/me/profile/image', $apiAccount->profileImage(...));
+$router->post('/api/v1/me/password', $apiAccount->changePassword(...));
+$router->get('/api/v1/me/email/change-requests', $apiAccount->emailChangeState(...));
+$router->post('/api/v1/me/email/change-requests', $apiAccount->startEmailChange(...));
+$router->post('/api/v1/me/email/verify', $apiAccount->verifyEmailChange(...));
+$router->post('/api/v1/me/email/resend', $apiAccount->resendEmailChangeCode(...));
+$router->delete('/api/v1/me', $apiAccount->deleteAccount(...));
+$apiContact = new \CareOfID\Http\Controllers\ApiContactController(
+    $apiTokens,
+    new ContactService($pdo, new OutboxRepository($pdo), $rateLimiter, new EmailNormalizer(), $clock, $config->string('mail.contact_recipient')),
+    $pdo
+);
+$router->post('/api/v1/contact-tickets', $apiContact->submit(...));
+$router->get('/api/v1/me/contact-tickets', $apiContact->mine(...));
+$apiCoidChanges = new CoidChangeService($pdo, $coidValidator, new AuditRepository($pdo), new OutboxRepository($pdo));
+$apiCoid = new \CareOfID\Http\Controllers\ApiCoidController(
+    $apiTokens,
+    $coids,
+    $coidCreation,
+    $coidValidator,
+    $apiCoidChanges,
+    $providers,
+    new HandleService($pdo, $providers, $providerDestination, new AuditRepository($pdo), $destinationLimits),
+    $providerDestination,
+    $destinationLimits,
+    new ClaimService($pdo, $coidValidator, new AuditRepository($pdo)),
+    new ClaimRepository($pdo)
+);
+$router->get('/api/v1/providers', $apiCoid->providers(...));
+$router->get('/api/v1/me/destinations', $apiCoid->destinations(...));
+$router->put('/api/v1/me/destinations', $apiCoid->saveDestinations(...));
+$router->get('/api/v1/me/coid', $apiCoid->coid(...));
+$router->post('/api/v1/me/coid', $apiCoid->createCoid(...));
+$router->post('/api/v1/me/coid/change-requests', $apiCoid->requestCoidChange(...));
+$router->get('/api/v1/me/coid/change-requests', $apiCoid->coidChangeState(...));
+$router->post('/api/v1/me/claims', $apiCoid->submitClaim(...));
+$router->get('/api/v1/me/claims', $apiCoid->claims(...));
+$apiCheckoutService = new CheckoutService(
+    $pdo,
+    $config->boolean('stripe.configured') ? new StripeCheckoutGateway($config->string('stripe.secret_key')) : new UnavailableCheckoutGateway(),
+    $clock,
+    ['price' => $config->string('stripe.plus_annual_price_id'), 'app_url' => $config->string('app.url')]
+);
+$apiPaymentSheet = $config->boolean('stripe.configured')
+    ? new \CareOfID\Domain\Payment\PaymentSheetService($pdo, $config->string('stripe.secret_key'), $config->string('stripe.publishable_key'), $config->string('stripe.plus_annual_price_id'))
+    : null;
+$apiSubscription = new \CareOfID\Http\Controllers\ApiSubscriptionController($apiTokens, new PaymentStatusRepository($pdo), $apiCheckoutService, $apiPaymentSheet);
+$router->get('/api/v1/me/subscription', $apiSubscription->mine(...));
+$router->post('/api/v1/me/subscription/checkout', $apiSubscription->checkout(...));
+$router->post('/api/v1/me/subscription/payment-sheet', $apiSubscription->paymentSheet(...));
 $adminRepository=new AdminRepository($pdo);$adminLogin=new AdminLoginService($adminRepository,new EmailNormalizer(),$rateLimiter,$clock);$authenticatedAdmin=new AuthenticatedAdmin($session,$adminRepository);$adminLoginController=new AdminLoginController($adminLogin,$authenticatedAdmin,$session,$views);$adminClaims=new AdminClaimsController($authenticatedAdmin,$adminRepository,$adminLogin,new ClaimDecisionService($pdo,new AuditRepository($pdo),new OutboxRepository($pdo)),$session,$views);
-$adminMfa=new AdminMfaController($adminRepository,new AdminMfaService($pdo,new Totp(),$config->string('admin.mfa_key'),new AuditRepository($pdo)),new MfaQrCode(),$session,$views,$authenticatedAdmin,$adminLogin);
-$adminPlaceholder=new AdminPlaceholderController($authenticatedAdmin,$adminLogin,$providers,new PlaceholderCreationService($pdo,$coidValidator,$providers,$providerDestination,new AuditRepository($pdo)),$session,$views);
-$superadminCoids=new SuperadminCoidController($authenticatedAdmin,$adminLogin,new SuperadminCoidRepository($pdo),new SuperadminCoidService($pdo,$coidValidator,$providers,$providerDestination,new AuditRepository($pdo),$profileImages),$providers,$session,$views,$destinationLimits);
+$adminMfaService=new AdminMfaService($pdo,new Totp(),$config->string('admin.mfa_key'),new AuditRepository($pdo));
+$adminMfa=new AdminMfaController($adminRepository,$adminMfaService,new MfaQrCode(),$session,$views,$authenticatedAdmin,$adminLogin);
+$apiAdminAuth=new \CareOfID\Http\Controllers\ApiAdminAuthController($pdo,$adminRepository,$adminMfaService,new Totp(),$apiTokens,$rateLimiter,$clock,new EmailNormalizer(),new PasswordPolicy(),$config->string('admin.mfa_key'),$config->string('admin.bootstrap_key'));
+$router->post('/api/v1/admin/bootstrap',$apiAdminAuth->bootstrap(...));
+$router->post('/api/v1/admin/auth/login',$apiAdminAuth->login(...));
+$router->post('/api/v1/admin/auth/mfa/enrollment',$apiAdminAuth->enrollment(...));
+$router->post('/api/v1/admin/auth/mfa/enrollment/verify',$apiAdminAuth->verifyEnrollment(...));
+$router->post('/api/v1/admin/auth/verify-mfa',$apiAdminAuth->verifyMfa(...));
+$router->post('/api/v1/admin/auth/refresh',$apiAdminAuth->refresh(...));
+$router->post('/api/v1/admin/auth/logout',$apiAdminAuth->logout(...));
+$router->get('/api/v1/admin/me',$apiAdminAuth->me(...));
+$placeholderCreationService=new PlaceholderCreationService($pdo,$coidValidator,$providers,$providerDestination,new AuditRepository($pdo));
+$adminPlaceholder=new AdminPlaceholderController($authenticatedAdmin,$adminLogin,$providers,$placeholderCreationService,$session,$views);
+$apiAdminClaims=new \CareOfID\Http\Controllers\ApiAdminClaimsController($apiTokens,$adminLogin,$pdo,new ClaimDecisionService($pdo,new AuditRepository($pdo),new OutboxRepository($pdo)),$placeholderCreationService);
+$router->get('/api/v1/admin/claims',$apiAdminClaims->index(...));
+$router->getPattern('/api/v1/admin/claims/{id}',$apiAdminClaims->show(...));
+$router->postPattern('/api/v1/admin/claims/{id}/approve',$apiAdminClaims->approve(...));
+$router->postPattern('/api/v1/admin/claims/{id}/reject',$apiAdminClaims->reject(...));
+$router->post('/api/v1/admin/placeholders',$apiAdminClaims->createPlaceholder(...));
+$superadminCoidRepository=new SuperadminCoidRepository($pdo);
+$superadminCoidService=new SuperadminCoidService($pdo,$coidValidator,$providers,$providerDestination,new AuditRepository($pdo),$profileImages);
+$superadminCoids=new SuperadminCoidController($authenticatedAdmin,$adminLogin,$superadminCoidRepository,$superadminCoidService,$providers,$session,$views,$destinationLimits);
+$apiAdminCoids=new \CareOfID\Http\Controllers\ApiAdminCoidController($apiTokens,$superadminCoidRepository,$profileImages,$adminLogin,$providers,$superadminCoidService);
+$router->get('/api/v1/admin/coids',$apiAdminCoids->index(...));
+$router->getPattern('/api/v1/admin/coids/{id}',$apiAdminCoids->show(...));
+$router->getPattern('/api/v1/admin/coids/{id}/history',$apiAdminCoids->history(...));
+$router->getPattern('/api/v1/admin/coids/{id}/profile-image',$apiAdminCoids->image(...));
+$router->patchPattern('/api/v1/admin/coids/{id}',$apiAdminCoids->update(...));
+$router->putPattern('/api/v1/admin/coids/{id}/destinations',$apiAdminCoids->destinations(...));
+$router->postPattern('/api/v1/admin/coids/{id}/profile-image',$apiAdminCoids->uploadImage(...));
+$router->deletePattern('/api/v1/admin/coids/{id}/profile-image',$apiAdminCoids->deleteImage(...));
+$router->deletePattern('/api/v1/admin/coids/{id}/deactivate',$apiAdminCoids->deactivate(...));
 $adminDestinationLimits=new AdminDestinationLimitController($authenticatedAdmin,$adminLogin,$destinationLimits,new DestinationLimitService($pdo,new AuditRepository($pdo)),$session,$views);
-$adminStaff=new AdminStaffController($authenticatedAdmin,$adminLogin,$adminRepository,new StaffManagementService($pdo,new EmailNormalizer(),new PasswordPolicy(),new AuditRepository($pdo)),$session,$views);
+$staffManagementService=new StaffManagementService($pdo,new EmailNormalizer(),new PasswordPolicy(),new AuditRepository($pdo));
+$adminStaff=new AdminStaffController($authenticatedAdmin,$adminLogin,$adminRepository,$staffManagementService,$session,$views);
+$apiAdminStaff=new \CareOfID\Http\Controllers\ApiAdminStaffController($apiTokens,$adminRepository,$adminLogin,$staffManagementService);
+$router->get('/api/v1/admin/staff',$apiAdminStaff->listStaff(...));
+$router->post('/api/v1/admin/staff',$apiAdminStaff->createStaff(...));
+$router->getPattern('/api/v1/admin/staff/{id}',$apiAdminStaff->getStaff(...));
+$router->patchPattern('/api/v1/admin/staff/{id}',$apiAdminStaff->updateStaff(...));
+$router->postPattern('/api/v1/admin/staff/{id}/reset-mfa',$apiAdminStaff->resetStaffMfa(...));
+$router->get('/api/v1/admin/superadmins',$apiAdminStaff->listSuperadmins(...));
+$router->post('/api/v1/admin/superadmins',$apiAdminStaff->createSuperadmin(...));
+$router->getPattern('/api/v1/admin/superadmins/{id}',$apiAdminStaff->getSuperadmin(...));
+$router->putPattern('/api/v1/admin/superadmins/{id}',$apiAdminStaff->promote(...));
+$router->postPattern('/api/v1/admin/superadmins/{id}/reset-mfa',$apiAdminStaff->resetSuperadminMfa(...));
 $adminPilotInvitations=new AdminPilotInvitationController($authenticatedAdmin,$adminLogin,$pilotInvitations,$session,$views);
-$adminProviders=new AdminProvidersController($authenticatedAdmin,$adminLogin,$providers,new ProviderManagementService($pdo,$providerDestination,new AuditRepository($pdo)),$session,$views);
-$adminDirectory=new AdminCoidDirectoryController($authenticatedAdmin,new SuperadminCoidRepository($pdo),$providers,$providerDestination,$profileImages,$views);
+$providerManagementService=new ProviderManagementService($pdo,$providerDestination,new AuditRepository($pdo));
+$adminProviders=new AdminProvidersController($authenticatedAdmin,$adminLogin,$providers,$providerManagementService,$session,$views);
+$apiAdminProviders=new \CareOfID\Http\Controllers\ApiAdminProvidersController($apiTokens,$adminLogin,$providers,$providerManagementService);
+$router->get('/api/v1/admin/providers',$apiAdminProviders->index(...));
+$router->post('/api/v1/admin/providers',$apiAdminProviders->create(...));
+$router->getPattern('/api/v1/admin/providers/{id}',$apiAdminProviders->show(...));
+$router->patchPattern('/api/v1/admin/providers/{id}',$apiAdminProviders->update(...));
+$adminDirectory=new AdminCoidDirectoryController($authenticatedAdmin,$superadminCoidRepository,$providers,$providerDestination,$profileImages,$views);
 $adminPasswordReset=new AdminPasswordResetController(new AdminPasswordResetService($pdo,new EmailNormalizer(),new PasswordPolicy(),new OutboxRepository($pdo),$rateLimiter,new AuditRepository($pdo),$clock,$config->string('app.url')),$session,$views);
 $stripeRefundContext=($config->boolean('stripe.configured') ? new StripeRefundContext($config->string('stripe.secret_key')) : new \CareOfID\Infrastructure\Payment\UnavailableRefundContext());$adminRefunds=new AdminRefundController($authenticatedAdmin,$adminLogin,$pdo,new RefundReviewService($pdo,new AuditRepository($pdo),$stripeRefundContext),$session,$views,$stripeRefundContext);
 $paymentStatuses=new PaymentStatusRepository($pdo);$adminPayments=new AdminPaymentsController($authenticatedAdmin,$paymentStatuses,$views);
-$adminContact=new AdminContactController($authenticatedAdmin,new ContactTicketService($pdo,new AuditRepository($pdo)),$session,$views);
+$apiAdminOverview=new \CareOfID\Http\Controllers\ApiAdminOverviewController($apiTokens,$paymentStatuses,$pdo);
+$router->get('/api/v1/admin/dashboard',$apiAdminOverview->dashboard(...));
+$router->get('/api/v1/admin/subscriptions',$apiAdminOverview->subscriptions(...));
+$adminContactTickets=new ContactTicketService($pdo,new AuditRepository($pdo));
+$adminContact=new AdminContactController($authenticatedAdmin,$adminContactTickets,$session,$views);
+$apiAdminContact=new \CareOfID\Http\Controllers\ApiAdminContactController($apiTokens,$adminContactTickets);
+$router->get('/api/v1/admin/contact-tickets',$apiAdminContact->index(...));
+$router->getPattern('/api/v1/admin/contact-tickets/{id}',$apiAdminContact->show(...));
+$router->patchPattern('/api/v1/admin/contact-tickets/{id}',$apiAdminContact->update(...));
 $coidChanges=new CoidChangeService($pdo,$coidValidator,new AuditRepository($pdo),new OutboxRepository($pdo));$userCoidChanges=new CoidChangeController($authenticatedUser,$coidChanges,$session,$views);$adminCoidChanges=new AdminCoidChangeController($authenticatedAdmin,$adminLogin,$coidChanges,$session,$views);
+$apiAdminCoidChanges=new \CareOfID\Http\Controllers\ApiAdminCoidChangeController($apiTokens,$adminLogin,$coidChanges);
+$router->get('/api/v1/admin/coid-change-requests',$apiAdminCoidChanges->index(...));
+$router->getPattern('/api/v1/admin/coid-change-requests/{id}',$apiAdminCoidChanges->show(...));
+$router->postPattern('/api/v1/admin/coid-change-requests/{id}/approve',$apiAdminCoidChanges->approve(...));
+$router->postPattern('/api/v1/admin/coid-change-requests/{id}/reject',$apiAdminCoidChanges->reject(...));
 $emailChanges=new EmailChangeController($authenticatedUser,new EmailChangeService($pdo,new EmailNormalizer(),new OutboxRepository($pdo),$rateLimiter,new AuditRepository($pdo),$clock),$session,$views);
-$passwordChanges=new AuthenticatedPasswordChangeService($pdo,new PasswordPolicy(),new OutboxRepository($pdo),new AuditRepository($pdo));
 $userPasswordChange=new PasswordChangeController($passwordChanges,$session,$views,$authenticatedUser);
 $adminPasswordChange=new PasswordChangeController($passwordChanges,$session,$views,null,$authenticatedAdmin);
 $router->get('/admin',new AdminHomeController($authenticatedAdmin,$session,$views));

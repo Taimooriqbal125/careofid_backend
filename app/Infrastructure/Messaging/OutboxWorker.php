@@ -28,7 +28,7 @@ final class OutboxWorker
 
             try {
                 $payload = json_decode($message['payload'], true, 20, JSON_THROW_ON_ERROR);
-                if (!is_array($payload) || !in_array($message['message_type'], ['email_verification', 'password_reset', 'admin_password_reset', 'password_changed', 'claim_decision', 'coid_change_decision', 'contact_support','email_change_current','email_change_new','email_change_notice','pilot_invitation'], true)) {
+                if (!is_array($payload) || !in_array($message['message_type'], ['email_verification', 'password_reset', 'password_reset_code', 'admin_password_reset', 'password_changed', 'claim_decision', 'coid_change_decision', 'contact_support','email_change_current','email_change_new','email_change_notice','pilot_invitation'], true)) {
                     throw new \RuntimeException('Unsupported outbox message.');
                 }
                 if ($message['message_type'] === 'pilot_invitation') {
@@ -41,6 +41,10 @@ final class OutboxWorker
                     $code = is_string($payload['verification_code'] ?? null) ? $payload['verification_code'] : '';
                     $subject = 'Verify your CareOfID email';
                     $body = "Hello {$firstName},\n\nYour CareOfID verification code is: {$code}\n\nThis code expires in five minutes and allows six attempts. If you did not register, you can ignore this message.";
+                } elseif ($message['message_type'] === 'password_reset_code') {
+                    $code = is_string($payload['verification_code'] ?? null) ? $payload['verification_code'] : '';
+                    $subject = 'Your CareOfID password reset code';
+                    $body = "Your CareOfID password reset code is: {$code}\n\nThis code expires in ten minutes and allows six attempts. If you did not request a password reset, you can ignore this message.";
                 } elseif (in_array($message['message_type'],['email_change_current','email_change_new'],true)) {
                     $code=is_string($payload['verification_code']??null)?$payload['verification_code']:'';$subject='Confirm your CareOfID email change';$body="Your CareOfID email change verification code is: {$code}\n\nThis code expires in five minutes and allows six attempts. If you did not request this change, contact CareOfID immediately.";
                 } elseif ($message['message_type']==='email_change_notice') {

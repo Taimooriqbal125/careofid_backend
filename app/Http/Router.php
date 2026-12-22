@@ -24,7 +24,47 @@ final class Router
         $this->routes['POST'][$path] = $handler;
     }
 
+    public function put(string $path, callable $handler): void
+    {
+        $this->routes['PUT'][$path] = $handler;
+    }
+
+    public function patch(string $path, callable $handler): void
+    {
+        $this->routes['PATCH'][$path] = $handler;
+    }
+
+    public function delete(string $path, callable $handler): void
+    {
+        $this->routes['DELETE'][$path] = $handler;
+    }
+
     public function getPattern(string $pattern, callable $handler): void
+    {
+        $this->pattern('GET', $pattern, $handler);
+    }
+
+    public function postPattern(string $pattern, callable $handler): void
+    {
+        $this->pattern('POST', $pattern, $handler);
+    }
+
+    public function putPattern(string $pattern, callable $handler): void
+    {
+        $this->pattern('PUT', $pattern, $handler);
+    }
+
+    public function patchPattern(string $pattern, callable $handler): void
+    {
+        $this->pattern('PATCH', $pattern, $handler);
+    }
+
+    public function deletePattern(string $pattern, callable $handler): void
+    {
+        $this->pattern('DELETE', $pattern, $handler);
+    }
+
+    private function pattern(string $method, string $pattern, callable $handler): void
     {
         $parameters = [];
         $parts = explode('/', trim($pattern, '/'));
@@ -35,7 +75,7 @@ final class Router
             }
             return preg_quote($part, '#');
         }, $parts);
-        $this->dynamicRoutes['GET'][] = [
+        $this->dynamicRoutes[$method][] = [
             'regex' => '#^/' . implode('/', $regexParts) . '$#D',
             'parameters' => $parameters,
             'handler' => $handler,
@@ -60,6 +100,9 @@ final class Router
         }
 
         if ($handler === null) {
+            if (str_starts_with($request->path, '/api/')) {
+                return Response::apiError('not_found', 'API endpoint not found.', 404);
+            }
             return NotFoundResponse::page();
         }
 

@@ -24,6 +24,25 @@ final class Response
         );
     }
 
+    /** @param array<string, mixed> $data */
+    public static function apiSuccess(array $data = [], int $status = 200): self
+    {
+        return self::json(['success' => true, 'data' => (object) $data], $status)
+            ->withHeader('Cache-Control', 'no-store');
+    }
+
+    /** @param array<string, mixed> $details */
+    public static function apiError(string $code, string $message, int $status, array $details = []): self
+    {
+        $error = ['code' => $code, 'message' => $message];
+        if ($details !== []) {
+            $error['details'] = $details;
+        }
+
+        return self::json(['success' => false, 'error' => $error], $status)
+            ->withHeader('Cache-Control', 'no-store');
+    }
+
     public static function html(string $html, int $status = 200): self
     {
         return new self($html, $status, ['Content-Type' => 'text/html; charset=utf-8']);

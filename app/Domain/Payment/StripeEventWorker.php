@@ -92,7 +92,7 @@ SQL);
         if($type==='invoice.payment_failed'){$status='past_due';$grace=(new \DateTimeImmutable('+30 days'))->format('Y-m-d H:i:s.u');}
         elseif($type==='customer.subscription.deleted'){$status='expired';$expires=(new \DateTimeImmutable())->format('Y-m-d H:i:s.u');$cancel=true;}
         elseif($type==='charge.refunded'){$status='refunded';$expires=(new \DateTimeImmutable())->format('Y-m-d H:i:s.u');}
-        $update=$this->db->prepare('UPDATE entitlements SET status=:status,expires_at=COALESCE(:expires,expires_at),grace_ends_at=:grace,cancel_at_period_end=:cancel,last_external_event_id=:event WHERE id=:id');$update->execute(['status'=>$status,'expires'=>$expires,'grace'=>$grace,'cancel'=>$cancel?1:0,'event'=>(string)$event->id,'id'=>$entitlement]);$this->finish($id,'processed');return true;
+        $update=$this->db->prepare('UPDATE entitlements SET status=:status,expires_at=COALESCE(:expires,expires_at),grace_ends_at=:grace,cancel_at_period_end=:cancel,last_external_event_id=:event WHERE id=:id');$update->execute(['status'=>$status,'expires'=>$expires,'grace'=>$grace,'cancel'=>$cancel?1:0,'event'=>(string)$event->id,'id'=>$entitlement]);if($status==='active'&&$subscription!=='')$this->db->prepare("UPDATE payment_promotion_allocations SET status='activated',activated_at=COALESCE(activated_at,CURRENT_TIMESTAMP(6)) WHERE stripe_subscription_id=:subscription AND status='payment_sheet_created'")->execute(['subscription'=>$subscription]);$this->finish($id,'processed');return true;
     }
 
     private function periodEnd(object $object):?string

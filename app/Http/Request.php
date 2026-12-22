@@ -30,11 +30,20 @@ final class Request
     {
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
         $headers = function_exists('getallheaders') ? getallheaders() : [];
+        if (!is_array($headers)) {
+            $headers = [];
+        }
+        if (!isset($headers['Authorization']) && !isset($headers['authorization'])) {
+            $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null;
+            if (is_string($authorization) && $authorization !== '') {
+                $headers['Authorization'] = $authorization;
+            }
+        }
 
         return new self(
             strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'),
             is_string($path) && $path !== '' ? '/' . ltrim($path, '/') : '/',
-            is_array($headers) ? $headers : [],
+            $headers,
             $_GET,
             $_POST,
             isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : null,
@@ -49,6 +58,37 @@ final class Request
     public function clientKey(): string
     {
         return hash('sha256', ($this->clientIp ?? 'unknown') . '|' . mb_substr($this->userAgent, 0, 200));
+    }
+
+    /** @return array<string, mixed> */
+    public function jsonBody(): array
+    {
+        if (trim($this->rawBody) === '') {
+            return [];
+        }
+
+        try {
+            $body = json_decode($this->rawBody, true, 32, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new \InvalidArgumentException('Request body must contain valid JSON.', 0, $exception);
+        }
+
+        if (!is_array($body) || array_is_list($body)) {
+            throw new \InvalidArgumentException('Request body must be a JSON object.');
+        }
+
+        return $body;
+    }
+
+    public function header(string $name): ?string
+    {
+        foreach ($this->headers as $header => $value) {
+            if (strcasecmp((string) $header, $name) === 0 && is_scalar($value)) {
+                return (string) $value;
+            }
+        }
+
+        return null;
     }
 
     /** @param array<string, string> $params */

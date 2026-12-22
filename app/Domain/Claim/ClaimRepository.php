@@ -12,6 +12,6 @@ final class ClaimRepository
     }
     public function recentByUser(int $userId,int $limit=10):array
     {
-        $s=$this->db->prepare("SELECT cl.id,c.coid,cl.status,cl.decision_reason,cl.submitted_at,cl.processed_at FROM coid_claims cl JOIN coids c ON c.id=cl.coid_id WHERE cl.claimant_user_id=:user ORDER BY cl.id DESC LIMIT :limit");$s->bindValue('user',$userId,PDO::PARAM_INT);$s->bindValue('limit',max(1,min(25,$limit)),PDO::PARAM_INT);$s->execute();return $s->fetchAll();
+        $s=$this->db->prepare("SELECT cl.id,c.coid,cl.status,cl.claimant_statement,cl.decision_reason,cl.submitted_at,cl.processed_at FROM coid_claims cl JOIN coids c ON c.id=cl.coid_id WHERE cl.claimant_user_id=:user ORDER BY cl.id DESC LIMIT :limit");$s->bindValue('user',$userId,PDO::PARAM_INT);$s->bindValue('limit',max(1,min(25,$limit)),PDO::PARAM_INT);$s->execute();return $s->fetchAll();
     }
 }

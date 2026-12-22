@@ -16,7 +16,7 @@ final class CoidRepository
     public function findByUser(int $userId): ?array
     {
         $statement = $this->database->prepare(
-            "SELECT id, user_id, coid, coid_lc, status, is_masked FROM coids WHERE user_id = :user_id AND status <> 'deleted' AND deleted_at IS NULL LIMIT 1"
+            "SELECT id, user_id, coid, coid_lc, status, is_masked, is_claimable FROM coids WHERE user_id = :user_id AND status <> 'deleted' AND deleted_at IS NULL LIMIT 1"
         );
         $statement->execute(['user_id' => $userId]);
         $coid = $statement->fetch();

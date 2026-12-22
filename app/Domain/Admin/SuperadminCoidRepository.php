@@ -47,7 +47,7 @@ final class SuperadminCoidRepository
         $count->execute($parameters);
         $total = (int) $count->fetchColumn();
 
-        $sql = 'SELECT c.id,c.coid,c.status,c.is_masked,c.is_claimable,u.first_name,u.last_name,u.email_normalized,u.account_type,u.phone_e164'
+        $sql = 'SELECT c.id,c.coid,c.status,c.is_masked,c.is_claimable,c.destination_limit_override,c.created_at,u.first_name,u.last_name,u.email_normalized,u.account_type,u.lifecycle_state,u.email_verified_at,u.phone_e164,u.is_phone_public,u.profile_image_path,u.is_profile_image_public'
             . $from . ' ORDER BY c.coid_lc LIMIT :limit OFFSET :offset';
         $statement = $this->db->prepare($sql);
         foreach ($parameters as $name => $value) $statement->bindValue($name, $value);

@@ -127,7 +127,10 @@ final class Config
                 'allowed_recipients' => $allowedRecipients,
                 'contact_recipient' => $contactRecipient,
             ],
-            'admin' => ['mfa_key' => $mfaKey],
+            'admin' => [
+                'mfa_key' => $mfaKey,
+                'bootstrap_key' => self::environment('ADMIN_BOOTSTRAP_KEY', ''),
+            ],
             'stripe' => [
                 'configured' => $stripeConfigured,
                 'secret_key' => $stripeSecret,

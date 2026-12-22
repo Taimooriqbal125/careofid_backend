@@ -29,12 +29,18 @@ final class Kernel
                 $exception->getLine()
             ));
 
-            $response = str_starts_with($request->path, '/health')
-                ? Response::json(['status' => 'unavailable', 'correlation_id' => $correlationId], 503)
-                : Response::html(sprintf(
+            if (str_starts_with($request->path, '/api/')) {
+                $response = $exception instanceof \InvalidArgumentException
+                    ? Response::apiError('invalid_request', $exception->getMessage(), 400)
+                    : Response::apiError('internal_error', 'The request could not be completed.', 500);
+            } elseif (str_starts_with($request->path, '/health')) {
+                $response = Response::json(['status' => 'unavailable', 'correlation_id' => $correlationId], 503);
+            } else {
+                $response = Response::html(sprintf(
                     '<!doctype html><title>Service error</title><h1>Something went wrong</h1><p>Reference: %s</p>',
                     htmlspecialchars($correlationId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
                 ), 500);
+            }
         }
 
         $response = $response
