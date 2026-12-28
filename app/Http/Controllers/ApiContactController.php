@@ -45,6 +45,26 @@ final class ApiContactController
         ], 201);
     }
 
+    public function submitGuest(Request $request): Response
+    {
+        $body = $request->jsonBody();
+        $result = $this->contacts->submit(
+            $this->string($body, 'name'),
+            $this->string($body, 'replyEmail'),
+            $this->string($body, 'requestType'),
+            $this->string($body, 'subject'),
+            $this->string($body, 'message'),
+            $request->clientKey(),
+            '',
+            $request->clientIp
+        );
+        if (!$result->successful) {
+            return Response::apiError('contact_ticket_rejected', $result->message, 422);
+        }
+        preg_match('/CF-[0-9]{6}-[A-F0-9]{6}/', $result->message, $matches);
+        return Response::apiSuccess(['message' => $result->message, 'reference' => $matches[0] ?? null], 201);
+    }
+
     public function mine(Request $request): Response
     {
         $user = $this->user($request);

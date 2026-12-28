@@ -9,6 +9,10 @@ use CareOfID\Domain\Account\AuthenticatedPasswordChangeService;
 use CareOfID\Domain\Account\EmailChangeService;
 use CareOfID\Domain\Account\ProfileUpdateService;
 use CareOfID\Domain\Account\UserProfileRepository;
+use CareOfID\Domain\Identity\CoidRepository;
+use CareOfID\Domain\Identity\PublicProfileRepository;
+use CareOfID\Domain\Provider\ProviderRepository;
+use CareOfID\Domain\Provider\ProviderDestination;
 use CareOfID\Http\Request;
 use CareOfID\Http\Response;
 use CareOfID\Infrastructure\Security\ApiTokenService;
@@ -25,7 +29,11 @@ final class ApiAccountController
         private ProfileImageStorage $images,
         private AuthenticatedPasswordChangeService $passwordChanges,
         private EmailChangeService $emailChanges,
-        private AccountDeletionService $accountDeletion
+        private AccountDeletionService $accountDeletion,
+        private CoidRepository $coids,
+        private PublicProfileRepository $publicProfiles,
+        private ProviderRepository $providers,
+        private ProviderDestination $destinations
     ) {
     }
 
@@ -43,15 +51,48 @@ final class ApiAccountController
         $email = $this->database->prepare('SELECT email_normalized FROM users WHERE id = :id');
         $email->execute(['id' => $user['id']]);
 
+        $coid = $this->coids->findByUser((int) $user['id']);
+        $path = $coid === null ? null : '/' . rawurlencode($coid['coid']);
+        $visible = $coid !== null && $this->publicProfiles->findVisible($coid['coid_lc']) !== null;
+        $links = [];
+        if ($coid !== null) {
+            foreach ($this->providers->administrativeHandles((int) $coid['id']) as $link) {
+                try {
+                    $url = $this->destinations->build($link['url_template'], $link['handle_value']);
+                } catch (\InvalidArgumentException) {
+                    $url = null;
+                }
+                $links[] = [
+                    'provider' => $link['slug'],
+                    'displayName' => $link['display_name'],
+                    'value' => $link['handle_value'],
+                    'url' => $url,
+                    'status' => $link['handle_status'],
+                    'providerStatus' => $link['provider_status'],
+                    'forwardPath' => $visible && $link['handle_status'] === 'active' && $link['provider_status'] === 'active' && $url !== null ? $path . '/' . rawurlencode($link['slug']) : null,
+                ];
+            }
+        }
+        $hasImage = is_string($profile['profile_image_path']) && $profile['profile_image_path'] !== '';
+
         return Response::apiSuccess(['profile' => [
             'id' => (int) $profile['id'],
             'email' => (string) $email->fetchColumn(),
             'firstName' => (string) $profile['first_name'],
             'lastName' => $profile['last_name'],
+            'name' => trim((string) $profile['first_name'] . ' ' . (string) ($profile['last_name'] ?? '')),
             'phone' => $profile['phone_e164'],
             'isPhonePublic' => (bool) $profile['is_phone_public'],
-            'hasProfileImage' => is_string($profile['profile_image_path']) && $profile['profile_image_path'] !== '',
+            'hasProfileImage' => $hasImage,
             'isProfileImagePublic' => (bool) $profile['is_profile_image_public'],
+            'profileImagePath' => $hasImage ? '/api/v1/me/profile/image' : null,
+            'coid' => $coid === null ? null : (string) $coid['coid'],
+            'coidStatus' => $coid === null ? null : (string) $coid['status'],
+            'isCoidMasked' => $coid === null ? null : (bool) $coid['is_masked'],
+            'profilePath' => $visible ? $path : null,
+            'links' => $links,
+            'qrCodePath' => $visible ? $path . '/qr-code.svg' : null,
+            'qrCodeDownloadPath' => $visible ? $path . '/qr-code.svg?download=1' : null,
         ]]);
     }
 
