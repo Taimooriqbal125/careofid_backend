@@ -36,8 +36,18 @@ final class ProfileQrCode
         $logoSize = $width * 0.25;
         $logoX = ($width - $logoSize) / 2;
         $logoY = $header + (($width - $logoSize) / 2);
-        $logo = file_get_contents(dirname(__DIR__, 3) . '/public/assets/careofid-logo.png');
-        if ($logo === false) {
+        $logo = false;
+        $logoPaths = [
+            dirname(__DIR__, 3) . '/public/assets/careofid-logo.png',
+            dirname(__DIR__, 4) . '/public_html/assets/careofid-logo.png',
+        ];
+        foreach ($logoPaths as $logoPath) {
+            if (is_file($logoPath)) {
+                $logo = file_get_contents($logoPath);
+                break;
+            }
+        }
+        if (!is_string($logo)) {
             throw new RuntimeException('CareOfID QR logo is unavailable.');
         }
         $encodedLogo = base64_encode($logo);
