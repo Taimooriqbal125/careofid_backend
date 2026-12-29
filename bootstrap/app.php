@@ -249,7 +249,8 @@ $apiAccount = new \CareOfID\Http\Controllers\ApiAccountController(
     new CoidRepository($pdo),
     new PublicProfileRepository($pdo),
     $providers,
-    $providerDestination
+    $providerDestination,
+    $config->string('app.url')
 );
 $router->get('/api/v1/me/profile', $apiAccount->profile(...));
 $router->patch('/api/v1/me/profile', $apiAccount->updateProfile(...));
@@ -285,7 +286,7 @@ $apiCoid = new \CareOfID\Http\Controllers\ApiCoidController(
 );
 $router->get('/api/v1/providers', $apiCoid->providers(...));
 $router->get('/api/v1/search', new \CareOfID\Http\Controllers\ApiSearchController(new PublicSearchRepository($pdo), new ProviderProfileUrlParser($providers, $providerDestination), $providers, new SearchRecorder($pdo, $config->string('app.analytics_salt')), $clock));
-$router->getPattern('/api/v1/coids/{coid}', new \CareOfID\Http\Controllers\ApiPublicProfileController($coidValidator, new PublicProfileRepository($pdo), $providers, $providerDestination, new ProfileViewRecorder($pdo, $config->string('app.analytics_salt')), $clock));
+$router->getPattern('/api/v1/coids/{coid}', new \CareOfID\Http\Controllers\ApiPublicProfileController($coidValidator, new PublicProfileRepository($pdo), $providers, $providerDestination, new ProfileViewRecorder($pdo, $config->string('app.analytics_salt')), $clock, $config->string('app.url')));
 $router->get('/api/v1/me/destinations', $apiCoid->destinations(...));
 $router->put('/api/v1/me/destinations', $apiCoid->saveDestinations(...));
 $router->get('/api/v1/me/coid', $apiCoid->coid(...));

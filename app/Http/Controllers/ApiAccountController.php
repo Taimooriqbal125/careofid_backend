@@ -33,7 +33,8 @@ final class ApiAccountController
         private CoidRepository $coids,
         private PublicProfileRepository $publicProfiles,
         private ProviderRepository $providers,
-        private ProviderDestination $destinations
+        private ProviderDestination $destinations,
+        private string $appUrl
     ) {
     }
 
@@ -74,6 +75,12 @@ final class ApiAccountController
             }
         }
         $hasImage = is_string($profile['profile_image_path']) && $profile['profile_image_path'] !== '';
+        $imagePath = $hasImage ? '/api/v1/me/profile/image' : null;
+        $imageVersion = $hasImage ? substr(hash('sha256', (string) $profile['profile_image_path']), 0, 16) : null;
+        $imageUrl = $imagePath === null ? null : rtrim($this->appUrl, '/') . $imagePath . '?v=' . $imageVersion;
+        $profileUrl = $visible && $path !== null ? rtrim($this->appUrl, '/') . $path : null;
+        $qrCodePath = $visible && $path !== null ? $path . '/qr-code.svg' : null;
+        $qrCodeDownloadPath = $qrCodePath === null ? null : $qrCodePath . '?download=1';
 
         return Response::apiSuccess(['profile' => [
             'id' => (int) $profile['id'],
@@ -85,14 +92,20 @@ final class ApiAccountController
             'isPhonePublic' => (bool) $profile['is_phone_public'],
             'hasProfileImage' => $hasImage,
             'isProfileImagePublic' => (bool) $profile['is_profile_image_public'],
-            'profileImagePath' => $hasImage ? '/api/v1/me/profile/image' : null,
+            'profileImagePath' => $imagePath,
+            'profileImageUrl' => $imageUrl,
+            'profileImageVersion' => $imageVersion,
+            'profileImageRequiresAuthorization' => $hasImage,
             'coid' => $coid === null ? null : (string) $coid['coid'],
             'coidStatus' => $coid === null ? null : (string) $coid['status'],
             'isCoidMasked' => $coid === null ? null : (bool) $coid['is_masked'],
             'profilePath' => $visible ? $path : null,
+            'profileUrl' => $profileUrl,
             'links' => $links,
-            'qrCodePath' => $visible ? $path . '/qr-code.svg' : null,
-            'qrCodeDownloadPath' => $visible ? $path . '/qr-code.svg?download=1' : null,
+            'qrCodePath' => $qrCodePath,
+            'qrCodeUrl' => $qrCodePath === null ? null : rtrim($this->appUrl, '/') . $qrCodePath,
+            'qrCodeDownloadPath' => $qrCodeDownloadPath,
+            'qrCodeDownloadUrl' => $qrCodeDownloadPath === null ? null : rtrim($this->appUrl, '/') . $qrCodeDownloadPath,
         ]]);
     }
 

@@ -21,7 +21,8 @@ final class ApiPublicProfileController
         private ProviderRepository $providers,
         private ProviderDestination $destinations,
         private ProfileViewRecorder $analytics,
-        private Clock $clock
+        private Clock $clock,
+        private string $appUrl
     ) {}
 
     public function __invoke(Request $request): Response
@@ -50,16 +51,30 @@ final class ApiPublicProfileController
             ];
         }
         $this->analytics->record($profile->coidId, $request->clientIp, $request->userAgent, $this->clock->now());
+        $profileUrl = rtrim($this->appUrl, '/') . $path;
+        $profileImagePath = $profile->profileImagePath === null ? null : $path . '/profile-image';
+        $profileImageVersion = $profile->profileImagePath === null ? null : substr(hash('sha256', $profile->profileImagePath), 0, 16);
+        $profileImageUrl = $profileImagePath === null
+            ? null
+            : rtrim($this->appUrl, '/') . $profileImagePath . '?v=' . $profileImageVersion;
+        $qrCodePath = $path . '/qr-code.svg';
+        $qrCodeDownloadPath = $qrCodePath . '?download=1';
         return Response::apiSuccess([
             'coid' => $profile->coid,
             'name' => $profile->displayName,
             'phone' => $profile->phone,
             'isClaimable' => $profile->isClaimable,
             'profilePath' => $path,
-            'profileImagePath' => $profile->profileImagePath === null ? null : $path . '/profile-image',
+            'profileUrl' => $profileUrl,
+            'profileImagePath' => $profileImagePath,
+            'profileImageUrl' => $profileImageUrl,
+            'profileImageVersion' => $profileImageVersion,
+            'profileImageRequiresAuthorization' => false,
             'links' => $links,
-            'qrCodePath' => $path . '/qr-code.svg',
-            'qrCodeDownloadPath' => $path . '/qr-code.svg?download=1',
+            'qrCodePath' => $qrCodePath,
+            'qrCodeUrl' => rtrim($this->appUrl, '/') . $qrCodePath,
+            'qrCodeDownloadPath' => $qrCodeDownloadPath,
+            'qrCodeDownloadUrl' => rtrim($this->appUrl, '/') . $qrCodeDownloadPath,
         ]);
     }
 
