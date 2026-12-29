@@ -6,7 +6,9 @@ namespace CareOfID\Http\Controllers;
 
 use CareOfID\Domain\Account\EmailNormalizer;
 use CareOfID\Domain\Account\PasswordPolicy;
+use CareOfID\Domain\Account\AuthenticatedPasswordChangeService;
 use CareOfID\Domain\Admin\AdminMfaService;
+use CareOfID\Domain\Admin\AdminLoginService;
 use CareOfID\Domain\Admin\AdminRepository;
 use CareOfID\Domain\Admin\Totp;
 use CareOfID\Http\Request;
@@ -24,6 +26,7 @@ final class ApiAdminAuthController
     public function __construct(
         private PDO $db,
         private AdminRepository $admins,
+        private AdminLoginService $login,
         private AdminMfaService $mfa,
         private Totp $totp,
         private ApiTokenService $tokens,
@@ -31,6 +34,7 @@ final class ApiAdminAuthController
         private Clock $clock,
         private EmailNormalizer $emails,
         private PasswordPolicy $passwords,
+        private AuthenticatedPasswordChangeService $passwordChanges,
         private string $mfaEnvironmentKey,
         private string $bootstrapKey
     ) {}
@@ -145,6 +149,39 @@ final class ApiAdminAuthController
         $authorization = trim($request->header('Authorization') ?? '');
         if (preg_match('/^Bearer\s+([a-f0-9]{64})$/iD', $authorization, $m) !== 1 || !$this->tokens->revokeAdminAccess(strtolower($m[1]))) return $this->unauthorized();
         return Response::apiSuccess(['message' => 'Signed out.']);
+    }
+
+    public function changePassword(Request $request): Response
+    {
+        $admin = $this->authenticatedAdmin($request);
+        if ($admin === null) return $this->unauthorized();
+        $body = $request->jsonBody();
+        $newPassword = is_string($body['newPassword'] ?? null) ? $body['newPassword'] : '';
+        $confirmation = is_string($body['newPasswordConfirmation'] ?? null) ? $body['newPasswordConfirmation'] : '';
+        $currentPassword = is_string($body['currentPassword'] ?? null) ? $body['currentPassword'] : '';
+        $result = $this->passwordChanges->changeAdmin((int) $admin['id'], $currentPassword, $newPassword, $confirmation, $request->correlationId, $request->clientIp, $request->userAgent);
+        if (!$result->successful) {
+            $incorrect = str_contains($result->message, 'Current password is incorrect');
+            return Response::apiError($incorrect ? 'current_password_incorrect' : 'validation_error', $result->message, $incorrect ? 403 : 422);
+        }
+        return Response::apiSuccess(['message' => $result->message, 'reauthenticationRequired' => true]);
+    }
+
+    public function regenerateRecoveryCodes(Request $request): Response
+    {
+        $admin = $this->authenticatedAdmin($request);
+        if ($admin === null) return $this->unauthorized();
+        $body = $request->jsonBody();
+        $currentPassword = is_string($body['currentPassword'] ?? null) ? $body['currentPassword'] : '';
+        if (!$this->login->confirm((int) $admin['id'], $currentPassword)) {
+            return Response::apiError('current_password_incorrect', 'Administrator password confirmation failed.', 403);
+        }
+        $code = is_string($body['code'] ?? null) ? $body['code'] : '';
+        $codes = $this->mfa->regenerateRecoveryCodes((int) $admin['id'], $code, $request->correlationId, $request->clientIp, $request->userAgent);
+        if ($codes === null) {
+            return Response::apiError('invalid_mfa_code', 'The authenticator code was invalid or already used.', 422);
+        }
+        return Response::apiSuccess(['recoveryCodes' => $codes, 'message' => 'Recovery codes regenerated. All previous recovery codes are no longer valid.']);
     }
 
     private function authenticatedAdmin(Request $request): ?array

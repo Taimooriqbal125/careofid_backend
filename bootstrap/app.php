@@ -310,7 +310,7 @@ $router->post('/api/v1/me/subscription/payment-sheet', $apiSubscription->payment
 $adminRepository=new AdminRepository($pdo);$adminLogin=new AdminLoginService($adminRepository,new EmailNormalizer(),$rateLimiter,$clock);$authenticatedAdmin=new AuthenticatedAdmin($session,$adminRepository);$adminLoginController=new AdminLoginController($adminLogin,$authenticatedAdmin,$session,$views);$adminClaims=new AdminClaimsController($authenticatedAdmin,$adminRepository,$adminLogin,new ClaimDecisionService($pdo,new AuditRepository($pdo),new OutboxRepository($pdo)),$session,$views);
 $adminMfaService=new AdminMfaService($pdo,new Totp(),$config->string('admin.mfa_key'),new AuditRepository($pdo));
 $adminMfa=new AdminMfaController($adminRepository,$adminMfaService,new MfaQrCode(),$session,$views,$authenticatedAdmin,$adminLogin);
-$apiAdminAuth=new \CareOfID\Http\Controllers\ApiAdminAuthController($pdo,$adminRepository,$adminMfaService,new Totp(),$apiTokens,$rateLimiter,$clock,new EmailNormalizer(),new PasswordPolicy(),$config->string('admin.mfa_key'),$config->string('admin.bootstrap_key'));
+$apiAdminAuth=new \CareOfID\Http\Controllers\ApiAdminAuthController($pdo,$adminRepository,$adminLogin,$adminMfaService,new Totp(),$apiTokens,$rateLimiter,$clock,new EmailNormalizer(),new PasswordPolicy(),$passwordChanges,$config->string('admin.mfa_key'),$config->string('admin.bootstrap_key'));
 $router->post('/api/v1/admin/bootstrap',$apiAdminAuth->bootstrap(...));
 $router->post('/api/v1/admin/auth/login',$apiAdminAuth->login(...));
 $router->post('/api/v1/admin/auth/mfa/enrollment',$apiAdminAuth->enrollment(...));
@@ -318,6 +318,8 @@ $router->post('/api/v1/admin/auth/mfa/enrollment/verify',$apiAdminAuth->verifyEn
 $router->post('/api/v1/admin/auth/verify-mfa',$apiAdminAuth->verifyMfa(...));
 $router->post('/api/v1/admin/auth/refresh',$apiAdminAuth->refresh(...));
 $router->post('/api/v1/admin/auth/logout',$apiAdminAuth->logout(...));
+$router->post('/api/v1/admin/me/password',$apiAdminAuth->changePassword(...));
+$router->post('/api/v1/admin/me/mfa/recovery-codes/regenerate',$apiAdminAuth->regenerateRecoveryCodes(...));
 $router->get('/api/v1/admin/me',$apiAdminAuth->me(...));
 $apiAdminCustomers = new \CareOfID\Http\Controllers\ApiAdminCustomerController($apiTokens, new \CareOfID\Domain\Admin\CustomerDirectoryRepository($pdo));
 $router->get('/api/v1/admin/customers', $apiAdminCustomers->index(...));

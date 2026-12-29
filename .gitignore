@@ -12,6 +12,8 @@ storage/cache/
 storage/logs/
 storage/uploads-private/
 releases/
+__pycache__/
+*.py[cod]
 
 # Local troubleshooting notes
 example.md

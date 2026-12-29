@@ -88,8 +88,9 @@ final class OutboxWorker
                 );
                 $this->complete((int) $message['id']);
                 $delivered++;
+                error_log(sprintf('[mail-outbox] delivered id=%d type=%s', (int) $message['id'], (string) $message['message_type']));
             } catch (Throwable $exception) {
-                $this->fail((int) $message['id'], $exception);
+                $this->fail((int) $message['id'], $exception, (string) $message['message_type']);
                 $failed++;
             }
         }
@@ -131,7 +132,7 @@ SQL);
         $statement->execute(['id' => $id]);
     }
 
-    private function fail(int $id, Throwable $exception): void
+    private function fail(int $id, Throwable $exception, string $messageType): void
     {
         $statement = $this->database->prepare(<<<'SQL'
 UPDATE outbox_messages
@@ -148,5 +149,8 @@ SQL);
             'error_summary' => mb_substr($exception->getMessage(), 0, 500),
             'id' => $id,
         ]);
+        $summary = preg_replace('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', '[email]', $exception->getMessage()) ?? 'SMTP delivery failed.';
+        $summary = preg_replace('/\b(password|passwd|token|code)\s*[:=]\s*[^\s,;]+/i', '$1=[redacted]', $summary) ?? 'SMTP delivery failed.';
+        error_log(sprintf('[mail-outbox] failed id=%d type=%s exception=%s summary=%s', $id, $messageType, $exception::class, mb_substr($summary, 0, 300)));
     }
 }

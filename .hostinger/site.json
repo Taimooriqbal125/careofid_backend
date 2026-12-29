@@ -1,0 +1,14 @@
+{
+  "domain": "favored-lightblue-ram-68.hostingersite.com",
+  "username": "u475313638",
+  "order_id": 1009986066,
+  "type": "php",
+  "environment": "staging",
+  "ssh_host": "srv1040.hstgr.io",
+  "ssh_port": 65002,
+  "private_path": "/home/u475313638/domains/favored-lightblue-ram-68.hostingersite.com/careofid-app",
+  "public_path": "/home/u475313638/domains/favored-lightblue-ram-68.hostingersite.com/public_html",
+  "database": "u475313638_careofid",
+  "database_host": "127.0.0.1",
+  "cron_uid": "ODSugT3q80"
+}

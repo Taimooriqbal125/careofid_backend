@@ -1,0 +1,104 @@
+name: Check and deploy to Hostinger
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostinger-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-and-deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: careofid_ci
+          MYSQL_USER: careofid_ci
+          MYSQL_PASSWORD: ci-only-password
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      APP_ENV: local
+      APP_DEBUG: 'false'
+      APP_URL: http://localhost
+      APP_ANALYTICS_SALT: ci-only-analytics-key-0000000000000000
+      ADMIN_MFA_KEY: ci-only-admin-mfa-key-000000000000000
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_DATABASE: careofid_ci
+      DB_USERNAME: careofid_ci
+      DB_PASSWORD: ci-only-password
+    steps:
+      - name: Check out the triggering commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install PHP and Composer
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, curl, mbstring, openssl, fileinfo, gd, sodium
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate and install locked dependencies
+        run: |
+          composer validate --strict --no-check-publish
+          composer install --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader
+          composer check-platform-reqs --no-dev
+
+      - name: Check PHP and deployment scripts
+        run: |
+          find app bootstrap bin database public tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+          python3 -m py_compile bin/build-hostinger-release.py bin/deploy-hostinger.py
+          bash -n bin/hostinger-install-release.sh
+          python3 -m unittest discover -s tests -p 'test_hostinger_release.py'
+
+      - name: Rehearse migrations and run the available database test
+        run: |
+          php bin/database-migrations.php apply
+          php bin/database-migrations.php status
+          php tests/AdminDestinationReadTest.php
+
+      - name: Build the public and private release
+        run: |
+          python3 bin/build-hostinger-release.py \
+            --domain favored-lightblue-ram-68.hostingersite.com \
+            --username u475313638 \
+            --commit "$GITHUB_SHA" \
+            --output-directory releases/hostinger-ci
+
+      - name: Deploy main to Hostinger
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${HOSTINGER_SSH_KEY:?Add the HOSTINGER_SSH_KEY repository secret before deploying}"
+          KEY="$RUNNER_TEMP/careofid-hostinger-key"
+          trap 'rm -f -- "$KEY"' EXIT
+          umask 077
+          printf '%s\n' "$HOSTINGER_SSH_KEY" > "$KEY"
+          ssh-keygen -y -f "$KEY" > /dev/null
+          python3 bin/deploy-hostinger.py \
+            --release releases/hostinger-ci \
+            --commit "$GITHUB_SHA" \
+            --key "$KEY"
