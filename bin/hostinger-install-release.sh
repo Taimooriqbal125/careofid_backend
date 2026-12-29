@@ -32,7 +32,7 @@ if grep -Eq '(^/|(^|/)\.\.(/|$))' archive-files.txt; then
     echo 'Unsafe release archive path.' >&2
     exit 1
 fi
-tar -xzf deployment.tar.gz
+tar --no-same-owner --same-permissions -xzf deployment.tar.gz
 for path in private/bootstrap/autoload.php private/bin/database-migrations.php public/index.php public/.htaccess; do
     test -f "$path"
 done
@@ -74,13 +74,13 @@ MAINTENANCE
 failed_deploy() {
     local status=$?
     trap - ERR
-    cp "$INCOMING/maintenance.htaccess" "$PUBLIC/.htaccess"
+    install -m 644 "$INCOMING/maintenance.htaccess" "$PUBLIC/.htaccess"
     echo "Deployment failed; maintenance remains enabled. Backup: $BACKUP" >&2
     echo 'Inspect the error and backup before restoring code or database; schema rollback is not automatic.' >&2
     exit "$status"
 }
 trap failed_deploy ERR
-cp "$INCOMING/maintenance.htaccess" "$PUBLIC/.htaccess"
+install -m 644 "$INCOMING/maintenance.htaccess" "$PUBLIC/.htaccess"
 
 # No password is placed in command arguments or output. DDL runs only after a backup.
 "$DUMP" --defaults-extra-file="$OPTIONS" --single-transaction --quick \
@@ -99,7 +99,7 @@ php "$APP/bin/check-hostinger.php"
 # Preserve the maintenance rule until all public files and checks are ready.
 rsync -a --delete --exclude='/.htaccess' "$INCOMING/public/" "$PUBLIC/"
 touch "$PUBLIC/.lsphp_restart.txt"
-cp "$INCOMING/public/.htaccess" "$PUBLIC/.htaccess"
+install -m 644 "$INCOMING/public/.htaccess" "$PUBLIC/.htaccess"
 HEALTH=$(curl --fail --silent --show-error --retry 3 --retry-delay 2 \
     --max-time 30 "https://$DOMAIN/health?deployment=$COMMIT")
 printf '%s' "$HEALTH" | php -r '
