@@ -76,6 +76,7 @@ jobs:
           php bin/database-migrations.php apply
           php bin/database-migrations.php status
           php tests/AdminDestinationReadTest.php
+          php tests/PilotInvitationApiTest.php
 
       - name: Build the public and private release
         run: |

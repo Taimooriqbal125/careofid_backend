@@ -1,0 +1,570 @@
+{
+  "info": {
+    "name": "CareOfID Mobile Pilot Invitations ? JSON APIs",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run individually in scenario order. Policy/auth/list/create/detail/validate/signup is one flow; resend and revoke are alternative branches. Admin APIs use MFA-authenticated superadmin Bearer tokens. Create/resend/revoke require currentPassword and queue email when applicable. No session cookie/CSRF needed. Invitation-only signup is controlled by the server policy; this collection does not change it. See PILOT_INVITATIONS_API.md."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://favored-lightblue-ram-68.hostingersite.com",
+      "type": "string"
+    },
+    {
+      "key": "admin_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_challenge_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "invitee_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "invitee_password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pilot_invitation_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "previous_invitation_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pilot_invitation_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "invitee_verification_code",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Registration policy",
+      "item": [
+        {
+          "name": "1. GET registration policy",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/registration-policy",
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Existing administrator MFA login",
+      "item": [
+        {
+          "name": "2. POST admin login",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/auth/login",
+            "description": "For an already MFA-enrolled administrator. A first-time account must finish MFA enrollment first.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b=pm.response.json();if(b.success && b.data.challengeToken)pm.collectionVariables.set(\"admin_challenge_token\",b.data.challengeToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. POST verify fresh MFA code",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/auth/verify-mfa",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeToken\": \"{{admin_challenge_token}}\",\n  \"code\": \"{{admin_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b=pm.response.json();",
+                  "if(b.success && b.data.tokens){pm.collectionVariables.set(\"admin_token\",b.data.tokens.accessToken);pm.collectionVariables.set(\"admin_refresh_token\",b.data.tokens.refreshToken);}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh admin tokens when expired",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/auth/refresh",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{admin_refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b=pm.response.json();",
+                  "if(b.success && b.data.tokens){pm.collectionVariables.set(\"admin_token\",b.data.tokens.accessToken);pm.collectionVariables.set(\"admin_refresh_token\",b.data.tokens.refreshToken);}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Invitation administration",
+      "item": [
+        {
+          "name": "4. GET invitations list",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/pilot-invitations?page=1&perPage=20&status=all&q=",
+            "description": ""
+          }
+        },
+        {
+          "name": "5. POST create and email invitation",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/pilot-invitations",
+            "description": "Queues a real email to invitee_email. Token is in the recipient email, not the API response.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{invitee_email}}\",\n  \"validDays\": 7,\n  \"reason\": \"Inviting a controlled mobile pilot tester\",\n  \"currentPassword\": \"{{admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b=pm.response.json();",
+                  "if(b.success && b.data.invitation){if(b.data.replacesInvitationId)pm.collectionVariables.set(\"previous_invitation_id\",String(b.data.replacesInvitationId));pm.collectionVariables.set(\"pilot_invitation_id\",String(b.data.invitation.id));}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. GET invitation detail",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/pilot-invitations/{{pilot_invitation_id}}",
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Invited user registration",
+      "item": [
+        {
+          "name": "7. POST validate emailed invitation",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/pilot-invitations/validate",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{invitee_email}}\",\n  \"invitationToken\": \"{{pilot_invitation_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "8. POST invited signup",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/auth/signup",
+            "description": "Invitation is required/consumed only if registration policy invitationOnly is true. This request queues a user verification email.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{invitee_email}}\",\n  \"password\": \"{{invitee_password}}\",\n  \"passwordConfirmation\": \"{{invitee_password}}\",\n  \"firstName\": \"Pilot\",\n  \"lastName\": \"Tester\",\n  \"termsAccepted\": true,\n  \"invitationToken\": \"{{pilot_invitation_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "9. POST verify user email",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/auth/verify-email",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{invitee_email}}\",\n  \"code\": \"{{invitee_verification_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Resend user verification code if needed",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/auth/resend-verification",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{invitee_email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Alternative scenarios ? do not run after consuming the same invite",
+      "item": [
+        {
+          "name": "POST resend or renew invitation",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/pilot-invitations/{{pilot_invitation_id}}/resend",
+            "description": "Rotates id/token and invalidates old link. Get the new token from the new email. Used/revoked invitations cannot be resent.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"validDays\": 7,\n  \"reason\": \"Tester requested a replacement invitation\",\n  \"currentPassword\": \"{{admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b=pm.response.json();",
+                  "if(b.success && b.data.invitation){if(b.data.replacesInvitationId)pm.collectionVariables.set(\"previous_invitation_id\",String(b.data.replacesInvitationId));pm.collectionVariables.set(\"pilot_invitation_id\",String(b.data.invitation.id));}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET previous invitation after resend",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/pilot-invitations/{{previous_invitation_id}}",
+            "description": ""
+          }
+        },
+        {
+          "name": "POST revoke current invitation",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/admin/pilot-invitations/{{pilot_invitation_id}}/revoke",
+            "description": "Revokes only the explicitly selected id. Does not delete an existing account.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Tester is no longer participating in the pilot\",\n  \"currentPassword\": \"{{admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
