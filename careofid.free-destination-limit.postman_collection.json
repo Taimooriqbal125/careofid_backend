@@ -1,0 +1,114 @@
+{
+  "info": {
+    "name": "CareOfID Free Destination Limit ? GET and POST",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Superadmin Bearer JSON APIs for the free-limit settings screen and history. GET is read-only. POST changes the actual global default and requires a reason/current password. Existing grandfathering, overrides, unlimited accounts, and paid limits are preserved. See FREE_DESTINATION_LIMIT_API.md."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://favored-lightblue-ram-68.hostingersite.com",
+      "type": "string"
+    },
+    {
+      "key": "admin_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "new_free_limit",
+      "value": "5",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. GET current free limit and history",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/settings/destination-limit"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Settings loaded\",function(){pm.response.to.have.status(200);});",
+              "const b=pm.response.json();if(b.success)pm.collectionVariables.set(\"current_free_limit\",String(b.data.freeLimit));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. POST save global free limit",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/settings/destination-limit",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"limit\": {{new_free_limit}},\n  \"reason\": \"Updating the global free allowance after administrator review\",\n  \"currentPassword\": \"{{admin_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Limit saved\",function(){pm.response.to.have.status(200);});",
+              "const b=pm.response.json();if(b.success)pm.collectionVariables.set(\"current_free_limit\",String(b.data.freeLimit));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

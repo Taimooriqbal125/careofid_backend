@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CareOfID\Domain\Admin;
 
 use CareOfID\Domain\Account\ActionResult;
+use CareOfID\Domain\Provider\DestinationLimitRepository;
 use CareOfID\Infrastructure\Audit\AuditRepository;
 use PDO;
 use Throwable;
@@ -18,7 +19,8 @@ final class DestinationLimitService
         $this->db->beginTransaction();
         try {
             if (!$this->superadmin($adminId)) { $this->db->rollBack(); return ActionResult::failure('Superadministrator authorization is required.'); }
-            $old = (int) $this->db->query("SELECT setting_value FROM application_settings WHERE setting_key='free_destination_limit' FOR UPDATE")->fetchColumn();
+            $previous = $this->db->query("SELECT setting_value FROM application_settings WHERE setting_key='free_destination_limit' FOR UPDATE")->fetchColumn();
+            $old = $previous === false ? DestinationLimitRepository::DEFAULT_FREE_LIMIT : max(1, (int) $previous);
             $statement = $this->db->prepare("INSERT INTO application_settings(setting_key,setting_value,updated_by_admin_id) VALUES('free_destination_limit',:value,:admin) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by_admin_id=VALUES(updated_by_admin_id)");
             $statement->execute(['value' => (string) $limit, 'admin' => $adminId]);
             $this->audit->adminEvent($adminId, 'destination_limit.global_updated', 'setting', 1, $correlation, $ip, $agent, ['reason' => trim($reason), 'old_limit' => $old, 'new_limit' => $limit]);

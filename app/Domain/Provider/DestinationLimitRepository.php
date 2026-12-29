@@ -20,7 +20,7 @@ final class DestinationLimitRepository
 
     public function globalHistory(int $limit = 25): array
     {
-        $statement=$this->db->prepare("SELECT e.action,e.detail,e.occurred_at,a.email_normalized administrator_email FROM audit_events e LEFT JOIN admin_users a ON a.id=e.actor_id WHERE e.actor_type='admin' AND e.target_type='setting' AND e.target_id=1 AND e.action='destination_limit.global_updated' ORDER BY e.id DESC LIMIT :limit");
+        $statement=$this->db->prepare("SELECT e.id,e.actor_id,e.action,e.detail,e.occurred_at,a.email_normalized administrator_email,a.display_name administrator_name FROM audit_events e LEFT JOIN admin_users a ON a.id=e.actor_id WHERE e.actor_type='admin' AND e.target_type='setting' AND e.target_id=1 AND e.action='destination_limit.global_updated' ORDER BY e.id DESC LIMIT :limit");
         $statement->bindValue('limit',min(100,max(1,$limit)),PDO::PARAM_INT);$statement->execute();return $statement->fetchAll();
     }
 
