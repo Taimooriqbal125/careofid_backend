@@ -96,8 +96,11 @@ jobs:
           KEY="$RUNNER_TEMP/careofid-hostinger-key"
           trap 'rm -f -- "$KEY"' EXIT
           umask 077
-          printf '%s\n' "$HOSTINGER_SSH_KEY" > "$KEY"
-          ssh-keygen -y -f "$KEY" > /dev/null
+          printf '%s\n' "$HOSTINGER_SSH_KEY" | tr -d '\r' > "$KEY"
+          if ! ssh-keygen -y -f "$KEY" > /dev/null; then
+            echo '::error::HOSTINGER_SSH_KEY must contain the complete OpenSSH private key, including BEGIN/END lines. Use HOSTINGER_SSH_KEY.txt, not the .pub file or a file path.'
+            exit 1
+          fi
           python3 bin/deploy-hostinger.py \
             --release releases/hostinger-ci \
             --commit "$GITHUB_SHA" \
