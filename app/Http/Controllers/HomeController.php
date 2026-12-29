@@ -18,9 +18,9 @@ final class HomeController
     public function __invoke(Request $request): Response
     {
         $notice=$this->session->pullFlash('contact_notice');if(($request->query['account']??null)==='deleted')$notice='Your CareOfID account has been permanently deleted.';$message=$notice===null?'':'<div class="alert alert-success" role="status">'.PageRenderer::escape($notice).'</div>';
-        $registration = $this->pilotInvitationOnly
-            ? '<aside class="alert"><strong>Private pilot:</strong> New account registration is currently available through a unique email invitation. <a href="/signup">Use your invitation</a>.</aside>'
-            : '<p><a class="button" href="/signup">Claim your COID free</a></p>';
+        // Keep the public homepage consistent across clients. The signup page
+        // still enforces the invitation-only policy when this flag is enabled.
+        $registration = '<p><a class="button" href="/signup">Claim your COID free</a></p>';
         $featuredProfile = $this->profiles?->findVisible('careofid');
         $featured = $featuredProfile !== null && $this->profileCards !== null
             ? '<section class="featured-profile" aria-label="Featured CareOfID public profile">'.$this->profileCards->render($featuredProfile).'</section>'
