@@ -22,9 +22,13 @@ final class HomeController
         // still enforces the invitation-only policy when this flag is enabled.
         $registration = '<p><a class="button" href="/signup">Claim your COID free</a></p>';
         $featuredProfile = $this->profiles?->findVisible('careofid');
-        $featured = $featuredProfile !== null && $this->profileCards !== null
-            ? '<section class="featured-profile" aria-label="Featured CareOfID public profile">'.$this->profileCards->render($featuredProfile).'</section>'
-            : '';
+        $featured = $this->profileCards === null
+            ? ''
+            : '<section class="featured-profile" aria-label="Featured CareOfID public profile">'
+                .($featuredProfile !== null
+                    ? $this->profileCards->render($featuredProfile)
+                    : $this->profileCards->renderCareOfIdBrandProfile())
+                .'</section>';
         $content=<<<HTML
 <section class="card hero">{$message}<img src="/assets/careofid-logo.png" alt="" width="96" height="96"><h1>One ID. Every Social Link.</h1><p>Find a COID Profile or create your own memorable identity.</p>{$registration}<form class="search-form" method="get" action="/search"><label for="home-search">COID or name</label><div><input id="home-search" name="q" required maxlength="100" placeholder="Example: cnn"><button>Search</button></div></form></section>{$featured}
 HTML;
